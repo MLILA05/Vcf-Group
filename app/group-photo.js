@@ -1,12 +1,19 @@
 'use client';
 import {useState} from 'react';
-import {Users} from 'lucide-react';
+import {Users,CheckCircle2,Check} from 'lucide-react';
 import {GROUP_PHOTO_SIDE,MAX_GROUP_PHOTO_BYTES,MAX_GROUP_PHOTO_SOURCE_BYTES} from '../lib/group-photo-limits.mjs';
 
 export function GroupAvatar({src,large=false,small=false}){
  const [failed,setFailed]=useState('');
  const show=src&&failed!==src;
  return <span className={'group-avatar'+(large?' large':'')+(small?' small':'')}>{show?<img src={src} alt="" onError={()=>setFailed(src)}/>:<Users size={large?30:small?18:25} aria-hidden="true"/>}</span>
+}
+
+// Display the exact verified group's photo in the success popup.
+export function VerifiedGroupMark({src,name}){
+ const [failed,setFailed]=useState('');
+ if(!src||failed===src)return <div className="verified-popup-icon"><CheckCircle2 size={44} strokeWidth={2}/></div>;
+ return <div className="verified-popup-photo"><img src={src} alt={name||''} onError={()=>setFailed(src)}/><span className="verified-photo-badge" aria-hidden="true"><Check size={17} strokeWidth={3}/></span></div>
 }
 
 // Validate the selected file and downsize it before uploading. This keeps
