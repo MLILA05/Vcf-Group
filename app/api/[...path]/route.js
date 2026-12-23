@@ -4,7 +4,7 @@ import { db,rate } from '../../../lib/db.mjs';
 import { token, code, digest, equal, phone, safeText, checkPassword, makeVcf, contactSuffix, publicCampaign } from '../../../lib/core.mjs';
 import { sendMessage,drainNotifications,formatOtpMessage } from '../../../lib/messages.mjs';
 import { campaignConfig,activeEditPlan,completedEditPlan } from '../../../lib/campaigns.mjs';
-import { campaignUrl,findPublicCampaign } from '../../../lib/campaign-links.mjs';
+import { campaignUrl,findPublicCampaign,ensureShortCode,createShortCode } from '../../../lib/campaign-links.mjs';
 export const runtime='nodejs';
 export const maxDuration=60;
 export const dynamic='force-dynamic';
@@ -36,12 +36,13 @@ async function handle(req,{params},method){
  const {path}=await params;const route=path.join('/');if(method==='POST'){const origin=req.headers.get('origin');if(origin&&new URL(origin).host!==req.headers.get('host'))return fail('FORBIDDEN',403);if(Number(req.headers.get('content-length'))>16000)return fail('BAD_REQUEST',413)}
  const d=await db(),cs=d.collection('campaigns');const b=method==='POST'?await req.json().catch(()=>({})):{};const now=new Date();
  if(route==='campaigns'&&method==='GET'){
-  const requested=req.nextUrl.searchParams.get('campaign');
-  const c=await findPublicCampaign(cs,requested,now,value=>new ObjectId(value));
-  if(!c)return requested!==null?fail('CAMPAIGN_NOT_FOUND',404):json({campaigns:[]});
+  const requested=req.nextUrl.searchParams.get('campaign'),shortCode=req.nextUrl.searchParams.get('code');
+  const c=await findPublicCampaign(cs,requested,now,value=>new ObjectId(value),shortCode);
+  if(!c)return requested!==null||shortCode!==null?fail('CAMPAIGN_NOT_FOUND',404):json({campaigns:[]});
   const member=await session(d,req,'member');
   const isMember=member?!!await cs.findOne({_id:c._id,'contacts.phone':member.phone},{projection:{_id:1}}):false;
-  return json({campaigns:[{...publicCampaign(c),link:campaignUrl(c._id,process.env.PUBLIC_SITE_URL||req.nextUrl.origin),isMember}]})
+  const code=await ensureShortCode(cs,c);if(!code)return fail('CAMPAIGN_NOT_FOUND',404);
+  return json({campaigns:[{...publicCampaign(c),link:campaignUrl(c._id,process.env.PUBLIC_SITE_URL||req.nextUrl.origin,code),isMember}]})
  }
  if(route==='otp/request'&&method==='POST'){
   const cid=id(b.campaignId);if(!cid)return fail('CAMPAIGN_NOT_FOUND',404);const c=await cs.findOne({_id:cid});if(!c)return fail('CAMPAIGN_NOT_FOUND',404);let p;try{p=phone(b.phone)}catch{return fail('INVALID_PHONE')}
@@ -94,11 +95,11 @@ async function handle(req,{params},method){
  if(route.startsWith('admin/')){
   const admin=await session(d,req,'admin');if(!admin)return fail('AUTH_REQUIRED',401);
   if(route==='admin/overview'&&method==='GET'){
-   const campaigns=await cs.find({},{projection:{contacts:0}}).sort({createdAt:-1}).limit(100).toArray();const current=campaigns.find(x=>x.status==='active')||campaigns[0];const c=current&&await cs.findOne({_id:current._id});return json({campaigns:campaigns.map(x=>({...publicCampaign(x),prefix:contactSuffix(x.prefix),numbering:false,retentionDays:x.retentionDays,link:campaignUrl(x._id,process.env.PUBLIC_SITE_URL||req.nextUrl.origin)})),contacts:c?.contacts.map(({name,phone,verifiedAt,notification})=>({name,phone,verifiedAt,notification}))||[],contactCampaignId:c?String(c._id):null})
+   const campaigns=await cs.aggregate([{$sort:{createdAt:-1}},{$limit:100},{$set:{registeredCount:{$size:{$ifNull:['$contacts',[]]}}}},{$project:{contacts:0}}]).toArray();const current=campaigns.find(x=>x.status==='active')||campaigns[0];const c=current&&await cs.findOne({_id:current._id});const summaries=await Promise.all(campaigns.map(async x=>{const code=await ensureShortCode(cs,x);return code?{...publicCampaign(x),registeredCount:x.registeredCount,prefix:contactSuffix(x.prefix),numbering:false,retentionDays:x.retentionDays,link:campaignUrl(x._id,process.env.PUBLIC_SITE_URL||req.nextUrl.origin,code)}:null}));return json({campaigns:summaries.filter(Boolean),contacts:c?.contacts.map(({name,phone,verifiedAt,notification})=>({name,phone,verifiedAt,notification}))||[],contactCampaignId:c?String(c._id):null})
   }
   if(route==='admin/create'&&method==='POST'){
    const config=campaignConfig(b);if(!config)return fail('BAD_CAMPAIGN');
-   try{const r=await cs.insertOne({...config,status:'active',contacts:[],count:0,downloads:0,createdAt:now});await audit(d,'create_campaign',{campaignId:String(r.insertedId)});return json({ok:true,id:String(r.insertedId),link:campaignUrl(r.insertedId,process.env.PUBLIC_SITE_URL||req.nextUrl.origin)},201)}catch(e){if(e.code===11000)return fail('ACTIVE_EXISTS',409);throw e}
+   for(let attempt=0;attempt<8;attempt++){const shortCode=createShortCode();try{const r=await cs.insertOne({...config,shortCode,status:'active',contacts:[],count:0,downloads:0,createdAt:now});await audit(d,'create_campaign',{campaignId:String(r.insertedId)});return json({ok:true,id:String(r.insertedId),link:campaignUrl(r.insertedId,process.env.PUBLIC_SITE_URL||req.nextUrl.origin,shortCode)},201)}catch(e){if(e.code===11000){if(e.keyPattern?.shortCode||String(e.message).includes('shortCode_1'))continue;return fail('ACTIVE_EXISTS',409)}throw e}}return fail('SERVICE_UNAVAILABLE',503)
   }
   if(route==='admin/edit'&&method==='POST'){
    const cid=id(b.campaignId),config=campaignConfig(b);
@@ -109,11 +110,11 @@ async function handle(req,{params},method){
    if(current.status==='active'&&config.target<current.contacts.length)return fail('TARGET_BELOW_COUNT',409);
    const plan=current.status==='active'?activeEditPlan(cid,config,now):completedEditPlan(current,config,now);
    if(plan.error)return fail(plan.error,409);
-   const updated=await cs.findOneAndUpdate(plan.filter,plan.update,{returnDocument:'after'});
+   let updated;try{updated=await cs.findOneAndUpdate(plan.filter,plan.update,{returnDocument:'after'})}catch(e){if(e.code===11000)return fail('ACTIVE_EXISTS',409);throw e}
    if(!updated)return fail('CAMPAIGN_CHANGED',409);
    await audit(d,'edit_campaign',{campaignId:String(cid),status:updated.status,target:updated.target});
    if(current.status==='active'&&updated.status==='completed')after(async()=>{try{await drainNotifications(d)}catch{console.error('Notification queue deferred')}});
-   return json({ok:true,completed:current.status==='active'&&updated.status==='completed'});
+   return json({ok:true,completed:current.status==='active'&&updated.status==='completed',reopened:current.status==='completed'&&updated.status==='active'});
   }
   if(route==='admin/delete'&&method==='POST'){
    const cid=id(b.campaignId);if(!cid)return fail('CAMPAIGN_NOT_FOUND',404);

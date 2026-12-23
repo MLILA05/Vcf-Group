@@ -16,11 +16,31 @@ test('active edits atomically reject targets below the live count and complete a
  assert.deepEqual(plan.update[1].$set.status.$cond,[{$gte:[{$size:'$contacts'},'$target']},'completed','active']);
  assert.equal(plan.update[1].$set.expiresAt.$cond[1].toISOString(),'2026-01-31T00:00:00.000Z');
 });
-test('completed edits may change label but cannot reopen target or expired downloads',()=>{
- const c={_id:'campaign-1',target:3,retentionDays:30,completedAt:now,expiresAt:new Date('2026-01-31T00:00:00Z')};
- assert.equal(completedEditPlan(c,{...config,target:4},now).error,'COMPLETED_TARGET_LOCKED');
- assert.equal(completedEditPlan(c,{...config,retentionDays:60},new Date('2026-02-01T00:00:00Z')).error,'EXPIRED_RETENTION_LOCKED');
- const edit=completedEditPlan(c,{...config,name:'New name',retentionDays:60},now);
+const completed={_id:'campaign-1',target:3,retentionDays:30,count:3,contacts:[{},{},{}],completedAt:now,expiresAt:new Date('2026-01-31T00:00:00Z')};
+test('increasing completed target reopens the campaign and preserves the roster',()=>{
+ const edit=completedEditPlan(completed,{...config,target:4},now);
+ assert.equal(edit.reopens,true);
+ assert.deepEqual(edit.filter.$expr,{$eq:[{$size:'$contacts'},3]});
+ const set=edit.update[0].$set;
+ assert.equal(set.target.$literal,4);
+ assert.equal(set.status,'active');
+ assert.equal(set.count,3);
+ assert.equal(set.expiresAt,null);
+ assert.equal(set.completedAt,null);
+ assert.deepEqual(set.completionRound,{$add:[{$ifNull:['$completionRound',0]},1]});
+ assert.equal(set.contacts.$map.input,'$contacts');
+ assert.equal(completedEditPlan(completed,{...config,target:2},now).error,'TARGET_BELOW_COUNT');
+});
+test('completed edits at the live count remain completed; expired target and retention stay locked',()=>{
+ const c={...completed,target:4,count:4};
+ const targetEdit=completedEditPlan(c,config,now);
+ assert.equal(targetEdit.update.$set.target,3);
+ assert.equal(targetEdit.update.$set.count,3);
+ assert.equal(targetEdit.update.$set.status,undefined);
+ const expired=new Date('2026-02-01T00:00:00Z');
+ assert.equal(completedEditPlan(completed,{...config,target:4},expired).error,'EXPIRED_TARGET_LOCKED');
+ assert.equal(completedEditPlan(completed,{...config,retentionDays:60},expired).error,'EXPIRED_RETENTION_LOCKED');
+ const edit=completedEditPlan(completed,{...config,name:'New name',retentionDays:60},now);
  assert.equal(edit.update.$set.name,'New name');
  assert.equal(edit.update.$set.expiresAt.toISOString(),'2026-03-02T00:00:00.000Z');
 });
