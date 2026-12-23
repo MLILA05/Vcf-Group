@@ -1,0 +1,184 @@
+/* Public group experience. All rules are scoped so the admin UI is unchanged. */
+.public-shell{max-width:1184px;padding:0 42px;display:flex;flex-direction:column;min-height:100vh}
+.public-shell .header{height:78px;border-bottom:1px solid color-mix(in srgb,var(--border) 75%,transparent)}
+.public-shell .brand{font-size:18px;font-weight:760;letter-spacing:-.6px;white-space:nowrap}
+.public-shell .brand-icon{width:40px;height:40px;border-radius:12px;box-shadow:0 4px 16px color-mix(in srgb,var(--green) 14%,transparent)}
+.public-shell .header-actions{gap:10px}
+.public-shell .header-actions .icon-button{height:43px;min-width:43px;background:transparent;border-radius:12px}
+.public-shell .header-actions .icon-button:hover{background:var(--panel)}
+.public-main{flex:1;max-width:1056px;width:100%;margin:0 auto;padding-bottom:54px}
+.public-intro{position:relative;text-align:center;padding:50px 12px 36px;isolation:isolate}
+.public-intro:before{content:"";position:absolute;width:min(740px,100%);height:230px;left:50%;top:0;transform:translateX(-50%);background:radial-gradient(ellipse at 50% 12%,color-mix(in srgb,var(--green) 8%,transparent),transparent 66%);pointer-events:none;z-index:-1}
+.public-intro h1{font-size:clamp(36px,4.65vw,59px);line-height:1.09;letter-spacing:-2.65px;font-weight:790;text-wrap:balance;color:var(--text);margin:0}
+.public-intro h1 span{color:var(--green)}
+.public-intro p{max-width:540px;margin:15px auto 0;color:var(--muted);font-size:15px;line-height:1.65;text-wrap:pretty}
+.public-workspace{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,.9fr);grid-template-areas:"overview registration" "steps registration";grid-template-rows:auto 1fr;align-items:start;gap:18px 24px}
+.public-workspace.public-single{grid-template-columns:minmax(0,1fr);grid-template-areas:"overview";grid-template-rows:auto;max-width:690px;margin:auto}
+.public-overview{grid-area:overview;display:grid;gap:16px;min-width:0}
+.public-shell .panel{border-radius:20px;box-shadow:0 12px 32px #0000000f}
+.public-group-card{background:radial-gradient(ellipse at 4% 0%,color-mix(in srgb,var(--green) 7%,transparent),transparent 48%),var(--panel);padding:27px;overflow:hidden}
+.public-group-header{display:flex;align-items:flex-start;justify-content:space-between;gap:14px}
+.public-group-identity{display:flex;align-items:center;gap:15px;min-width:0;flex:1}
+.public-group-header .group-avatar.large{width:76px;height:76px;border:2px solid color-mix(in srgb,var(--green) 25%,var(--border))}
+.public-group-name{display:grid;gap:9px;min-width:0}
+.public-group-name h2{font-size:clamp(19px,2.1vw,25px);line-height:1.25;font-weight:750;letter-spacing:-.55px;overflow-wrap:anywhere}
+.public-group-status{justify-self:start;max-width:100%;white-space:normal;padding:5px 9px;font-size:11px;font-weight:650}
+.public-group-status i{flex-shrink:0}
+.public-share{min-height:42px;flex-shrink:0;font-size:12px;border-radius:10px;padding:9px 12px;background:transparent;white-space:nowrap;color:var(--green);border-color:color-mix(in srgb,var(--green) 22%,var(--border))}
+.public-share:hover{background:var(--green-bg)}
+.public-progress{margin-top:27px;padding-top:24px;border-top:1px solid var(--border)}
+.public-progress-top{display:flex;align-items:flex-end;justify-content:space-between;gap:8px}
+.public-stat-label{display:block;font-size:12px;color:var(--muted);font-weight:600;margin-bottom:4px}
+.public-stat{display:flex;align-items:baseline;gap:6px;font-variant-numeric:tabular-nums;line-height:1.12;flex-wrap:wrap}
+.public-stat strong{font-size:clamp(38px,4vw,48px);font-weight:790;letter-spacing:-2px}
+.public-stat>span{font-size:18px;font-weight:550;color:var(--muted);white-space:nowrap}
+.public-percent{display:grid;justify-items:end;gap:3px;white-space:nowrap;font-variant-numeric:tabular-nums}
+.public-percent strong{font-size:26px;line-height:1;letter-spacing:-.7px;font-weight:780;color:var(--green)}
+.public-percent>span{font-size:11px;color:var(--muted)}
+.public-progress-track{height:12px;margin-top:15px;background:var(--border)}
+.public-progress-track>div{background:linear-gradient(90deg,var(--green),color-mix(in srgb,var(--green) 80%,#a7f3d0));min-width:0}
+.public-progress-bottom{display:flex;justify-content:space-between;gap:10px;margin-top:11px;color:var(--muted);font-size:12px;font-weight:550}
+.public-progress-bottom>span{display:inline-flex;gap:7px;align-items:center}
+.public-progress-bottom svg{color:var(--green);flex-shrink:0}
+.public-vcf-card{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:13px;padding:19px}
+.public-vcf-ready{border-color:color-mix(in srgb,var(--green) 38%,var(--border))}
+.public-vcf-icon{display:grid;place-items:center;width:49px;height:49px;border-radius:13px;background:var(--green-bg);color:var(--green)}
+.public-vcf-info{min-width:0}
+.public-vcf-info h3{font-size:15px;line-height:1.3;margin-bottom:4px;font-weight:720;overflow-wrap:anywhere}
+.public-vcf-info p{font-size:12px;line-height:1.45;color:var(--muted)}
+.public-vcf-info small{display:flex;align-items:center;gap:5px;margin-top:6px;font-size:11px;color:var(--muted);flex-wrap:wrap}
+.public-vcf-info small svg{flex-shrink:0}
+.public-download{font-size:12px;min-height:42px;padding:10px 12px;border-radius:10px;white-space:nowrap}
+.public-download:disabled{opacity:.7;color:var(--muted);background:var(--panel2)}
+.public-registration{grid-area:registration;min-width:0;padding:26px;scroll-margin-top:18px}
+.public-registration form{margin:0}
+.public-form-heading{display:flex;align-items:flex-start;gap:12px;margin-bottom:23px}
+.public-form-icon{display:grid;place-items:center;flex-shrink:0;width:44px;height:44px;border-radius:12px;background:var(--green-bg);color:var(--green)}
+.public-form-heading h2{font-size:23px;letter-spacing:-.6px;line-height:1.25;margin:0}
+.public-form-heading p{font-size:13px;color:var(--muted);margin:5px 0 0;line-height:1.5;overflow-wrap:anywhere}
+.public-phone-display{color:var(--text);font-weight:650;overflow-wrap:anywhere}
+.public-form-heading>div{min-width:0}
+.public-field{margin-bottom:17px}
+.public-field label,.public-registration>form>label{display:block;font-size:13px;margin:0 0 7px;font-weight:650}
+.public-input-wrap{position:relative;display:flex;align-items:center}
+.public-input-wrap>svg{position:absolute;left:13px;color:var(--muted);pointer-events:none}
+.public-registration .public-input-wrap input{width:100%;min-width:0;min-height:49px;font-size:16px;border-radius:12px;margin:0;padding:12px 13px 12px 42px;background:var(--input);transition:border-color .16s,box-shadow .16s}
+.public-registration .public-input-wrap:focus-within>svg{color:var(--green)}
+.public-registration .public-input-wrap input:focus,.public-registration .public-otp:focus{outline:none;border-color:var(--green);box-shadow:0 0 0 3px var(--green-bg)}
+.public-registration .public-field-hint{display:block;color:var(--muted);font-size:11px;margin:6px 0 0}
+.public-consent{display:grid;gap:10px;padding:12px;background:color-mix(in srgb,var(--panel2) 55%,transparent);border:1px solid var(--border);border-radius:13px}
+.public-consent label{display:flex;align-items:flex-start;gap:9px;margin:0;font-size:12px;font-weight:400;line-height:1.5;color:var(--muted);cursor:pointer}
+.public-consent input[type=checkbox]{width:17px;height:17px;margin:2px 0 0;flex:0 0 auto;accent-color:var(--green);cursor:pointer}
+.public-consent a{color:var(--green);text-decoration:underline;text-underline-offset:2px}
+.public-registration .public-submit{min-height:49px;margin-top:18px;border-radius:12px;font-size:15px;position:relative;padding-left:36px;padding-right:36px;line-height:1.3}
+.public-submit svg:last-child:not(.spin){position:absolute;right:16px}
+.public-registration .public-submit:not(:disabled){box-shadow:0 5px 15px color-mix(in srgb,var(--green) 15%,transparent)}
+.public-switch{display:flex;justify-content:center;align-items:center;gap:5px;flex-wrap:wrap;font-size:12px;color:var(--muted);margin-top:17px}
+.public-switch .text-button,.public-help-row .text-button{font-size:12px;min-height:28px}
+.public-help-row{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-top:15px}
+.public-security{display:flex;align-items:center;justify-content:center;gap:7px;padding-top:16px;margin-top:19px;border-top:1px solid var(--border);color:var(--muted);font-size:11px;text-align:center}
+.public-security svg{color:var(--green);flex-shrink:0}
+.public-registration .public-otp{font-size:25px!important;letter-spacing:10px;min-height:55px;text-align:center;border-radius:12px;margin:0}
+.public-steps{grid-area:steps;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:15px;padding:6px 5px 0;align-items:start}
+.public-step{display:flex;gap:8px;align-items:flex-start;min-width:0}
+.public-step-icon{display:grid;place-items:center;width:34px;height:34px;flex-shrink:0;border-radius:10px;background:var(--green-bg);color:var(--green)}
+.public-step>div{min-width:0}
+.public-step h4{font-size:12px;font-weight:680;margin-bottom:3px}
+.public-step p{font-size:11px;line-height:1.35;color:var(--muted);overflow-wrap:anywhere}
+.public-empty{display:grid;justify-items:center;gap:13px;min-height:245px;text-align:center;padding:38px 24px;color:var(--muted)}
+.public-empty h2{color:var(--text);font-size:22px;margin:0}
+.public-empty p{max-width:310px;margin:0}
+.public-empty-icon{display:grid;place-items:center;width:62px;height:62px;border-radius:17px;background:var(--green-bg);color:var(--green)}
+.public-empty .spin{color:var(--green)}
+.public-footer{margin-top:auto;flex-wrap:wrap;gap:12px;padding:21px 0;color:var(--muted)}
+.public-footer .footer-links{gap:14px;flex-wrap:wrap}
+.public-footer a:hover{color:var(--green)}
+.public-toast{max-width:calc(100% - 28px);width:max-content;white-space:normal;line-height:1.4}
+.public-toast>svg{flex-shrink:0}
+@media(max-width:920px) and (min-width:741px){
+ .public-shell{padding:0 28px}
+ .public-main{padding-bottom:40px}
+ .public-workspace{grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px}
+ .public-group-card,.public-registration{padding:21px}
+ .public-group-name h2{font-size:20px}
+ .public-group-header .group-avatar.large{width:64px;height:64px}
+ .public-share>span{display:none}
+ .public-share{min-width:42px;padding:9px}
+ .public-vcf-card{grid-template-columns:auto minmax(0,1fr)}
+ .public-download{grid-column:1/-1;width:100%}
+ .public-steps{gap:8px}
+ .public-step{flex-direction:column;gap:6px}
+}
+@media(max-width:740px){
+ .public-shell{padding:0 17px}
+ .public-shell .header{height:66px}
+ .public-shell .brand{font-size:15px;letter-spacing:-.4px;gap:8px}
+ .public-shell .brand-icon{width:35px;height:35px;border-radius:10px}
+ .public-shell .header-actions{gap:6px}
+ .public-shell .header-actions .icon-button{height:40px;min-width:40px;padding:0 8px}
+ .public-main{padding-bottom:36px}
+ .public-intro{text-align:left;padding:28px 2px 24px}
+ .public-intro:before{height:150px;left:45%;width:90%}
+ .public-intro h1{font-size:clamp(31px,7.8vw,43px);letter-spacing:-1.5px;line-height:1.13;text-wrap:balance}
+ .public-intro p{font-size:13px;line-height:1.6;margin:10px 0 0;max-width:480px}
+ .public-workspace{grid-template-columns:minmax(0,1fr);grid-template-areas:"overview" "registration" "steps";grid-template-rows:auto auto auto;gap:14px}
+ .public-workspace.public-single{max-width:100%}
+ .public-overview{gap:12px}
+ .public-shell .panel{border-radius:17px}
+ .public-group-card{padding:19px}
+ .public-group-header{gap:8px}
+ .public-group-identity{gap:11px}
+ .public-group-header .group-avatar.large{width:60px;height:60px}
+ .public-group-name{gap:6px}
+ .public-group-name h2{font-size:20px}
+ .public-group-status{font-size:10px;padding:4px 7px}
+ .public-share{min-height:40px;min-width:40px;padding:9px;font-size:11px}
+ .public-progress{margin-top:19px;padding-top:16px}
+ .public-stat-label{font-size:11px}
+ .public-stat strong{font-size:39px}
+ .public-stat>span{font-size:16px}
+ .public-percent strong{font-size:23px}
+ .public-progress-track{height:10px;margin-top:12px}
+ .public-progress-bottom{font-size:11px;margin-top:9px}
+ .public-vcf-card{gap:10px;padding:15px}
+ .public-vcf-icon{width:40px;height:40px;border-radius:11px}
+ .public-vcf-icon svg{width:21px;height:21px}
+ .public-vcf-info h3{font-size:14px}
+ .public-vcf-info p{font-size:11px}
+ .public-download{font-size:11px;min-height:40px;padding:8px 10px}
+ .public-registration{padding:20px}
+ .public-form-heading{gap:10px;margin-bottom:20px}
+ .public-form-icon{width:41px;height:41px}
+ .public-form-heading h2{font-size:21px}
+ .public-form-heading p{font-size:12px}
+ .public-steps{padding:9px 2px 0;gap:10px}
+ .public-step{flex-direction:column;gap:7px}
+ .public-step h4{font-size:12px}
+ .public-step p{font-size:11px}
+ .public-footer{padding:18px 0;justify-content:center;text-align:center;gap:9px}
+ .public-footer .footer-links{justify-content:center;gap:12px}
+}
+@media(max-width:430px){
+ .public-share>span{display:none}
+ .public-group-name h2{font-size:19px}
+ .public-vcf-card:has(.public-download:not(:disabled)){grid-template-columns:auto minmax(0,1fr)}
+ .public-vcf-card:has(.public-download:not(:disabled)) .public-download{grid-column:1/-1;width:100%}
+}
+@media(max-width:360px){
+ .public-shell{padding:0 12px}
+ .public-shell .brand{font-size:13px;gap:6px;white-space:normal}
+ .public-shell .brand-secondary{display:inline}
+ .public-shell .brand-icon{width:33px;height:33px;flex-shrink:0}
+ .public-shell .header-actions{gap:4px}
+ .public-shell .header-actions .icon-button{min-width:36px;height:38px;padding:0 6px}
+ .public-group-card,.public-registration{padding:16px}
+ .public-group-header .group-avatar.large{width:52px;height:52px}
+ .public-group-name h2{font-size:17px}
+ .public-vcf-card{gap:8px;padding:12px}
+ .public-download{padding:8px}
+ .public-download svg{width:14px}
+ .public-form-heading h2{font-size:19px}
+ .public-form-icon{width:36px;height:36px}
+ .public-registration .public-otp{letter-spacing:7px}
+}
+@media(prefers-reduced-motion:reduce){.public-shell .progress-track>div,.public-shell input,.public-shell button,.public-shell .verified-dialog{transition:none;animation:none}.public-shell .spin{animation-duration:2s}}
