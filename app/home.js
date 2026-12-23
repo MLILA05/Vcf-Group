@@ -7,6 +7,7 @@ export default function Home(){
  const [campaigns,setCampaigns]=useState([]),[selected,setSelected]=useState(''),[loaded,setLoaded]=useState(false),[serviceError,setServiceError]=useState(''),[mode,setMode]=useState('join'),[name,setName]=useState(''),[phone,setPhone]=useState(''),[consent,setConsent]=useState(false),[notify,setNotify]=useState(true),[challenge,setChallenge]=useState(''),[otp,setOtp]=useState(''),[busy,setBusy]=useState(false),[error,setError]=useState(''),[cooldown,setCooldown]=useState(0),[toast,setToast]=useState('');
  const refresh=useCallback(async()=>{try{const r=await api('campaigns');setCampaigns(r.campaigns);setServiceError('');setSelected(s=>r.campaigns.some(c=>c.id===s)?s:(r.campaigns.find(c=>c.id===new URLSearchParams(location.search).get('campaign'))||r.campaigns.find(c=>c.status==='active')||r.campaigns[0])?.id||'')}catch(e){setServiceError(e.message)}finally{setLoaded(true)}},[]);
  useEffect(()=>{refresh();const timer=setInterval(refresh,10000);return()=>clearInterval(timer)},[refresh]);
+ useEffect(()=>{setChallenge('');setOtp('');setError('');setMode('join')},[selected]);
  useEffect(()=>{if(cooldown<=0)return;const timer=setTimeout(()=>setCooldown(c=>c-1),1000);return()=>clearTimeout(timer)},[cooldown]);
  useEffect(()=>{if(!toast)return;const timer=setTimeout(()=>setToast(''),3000);return()=>clearTimeout(timer)},[toast]);
  const c=campaigns.find(x=>x.id===selected),complete=c?.status==='completed',pct=c?Math.min(100,Math.round(c.count/c.target*100)):0,access=mode==='access'||complete;

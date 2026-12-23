@@ -3,7 +3,7 @@ import { ObjectId } from 'mongodb';
 import { db,rate } from '../../../lib/db.mjs';
 import { token, code, digest, equal, phone, safeText, checkPassword, makeVcf, contactSuffix, publicCampaign } from '../../../lib/core.mjs';
 import { sendMessage,drainNotifications,formatOtpMessage } from '../../../lib/messages.mjs';
-import { getCountries } from 'libphonenumber-js';
+import { campaignConfig,activeEditPlan,completedEditPlan } from '../../../lib/campaigns.mjs';
 export const runtime='nodejs';
 export const maxDuration=60;
 export const dynamic='force-dynamic';
@@ -47,11 +47,12 @@ async function handle(req,{params},method){
   const v=await verify(d,b,'member');if(!v)return fail('INVALID_CODE',401);const c=await cs.findOne({_id:v.campaignId});if(!c||c.status==='completed'&&c.expiresAt<=now)return fail('CAMPAIGN_NOT_FOUND',404);
   if(!c.contacts.some(x=>x.phone===v.phone)){
    if(v.access)return fail('NOT_MEMBER',403);
+   const country=phone(v.phone).country;if(!allowedCountry(c,country))return fail('COUNTRY_NOT_ALLOWED',403);
    const contact={name:v.name,phone:v.phone,lang:v.lang,notify:v.notify,verifiedAt:now,consentVersion:1,notification:v.notify?'pending':'opted-out',nextAttempt:now,attempts:0};
-   const r=await cs.findOneAndUpdate({_id:c._id,status:'active','contacts.phone':{$ne:v.phone},$expr:{$lt:[{$size:'$contacts'},'$target']}},[
+   const r=await cs.findOneAndUpdate({_id:c._id,status:'active','contacts.phone':{$ne:v.phone},allowed:{$in:['*',country]},$expr:{$lt:[{$size:'$contacts'},'$target']}},[
     {$set:{contacts:{$concatArrays:['$contacts',[{$literal:contact}]]}}},
     {$set:{count:{$size:'$contacts'},status:{$cond:[{$gte:[{$size:'$contacts'},'$target']},'completed','active']},completedAt:{$cond:[{$gte:[{$size:'$contacts'},'$target']},now,null]},expiresAt:{$cond:[{$gte:[{$size:'$contacts'},'$target']},{$dateAdd:{startDate:now,unit:'day',amount:'$retentionDays'}},null]}}}
-   ],{returnDocument:'after'});if(!r){if(!await cs.findOne({_id:c._id,'contacts.phone':v.phone}))return fail('CAMPAIGN_FULL',409)}else if(r.status==='completed')after(async()=>{try{await drainNotifications(d)}catch{console.error('Notification queue deferred')}})
+   ],{returnDocument:'after'});if(!r){const current=await cs.findOne({_id:c._id},{projection:{allowed:1,status:1,'contacts.phone':1}});if(!current)return fail('CAMPAIGN_NOT_FOUND',404);if(!current.contacts.some(p=>p.phone===v.phone)){if(!allowedCountry(current,country))return fail('COUNTRY_NOT_ALLOWED',403);return fail('CAMPAIGN_FULL',409)}}else if(r.status==='completed')after(async()=>{try{await drainNotifications(d)}catch{console.error('Notification queue deferred')}})
   }
   return login(d,'member',{phone:v.phone},json({ok:true}));
  }
@@ -88,9 +89,32 @@ async function handle(req,{params},method){
    const campaigns=await cs.find({},{projection:{contacts:0}}).sort({createdAt:-1}).limit(100).toArray();const current=campaigns.find(x=>x.status==='active')||campaigns[0];const c=current&&await cs.findOne({_id:current._id});return json({campaigns:campaigns.map(x=>({...publicCampaign(x),prefix:contactSuffix(x.prefix),numbering:false,retentionDays:x.retentionDays})),contacts:c?.contacts.map(({name,phone,verifiedAt,notification})=>({name,phone,verifiedAt,notification}))||[],contactCampaignId:c?String(c._id):null})
   }
   if(route==='admin/create'&&method==='POST'){
-   const name=safeText(b.name,100),prefix=contactSuffix(b.prefix),target=Number(b.target),retentionDays=Number(b.retentionDays),allowed=Array.isArray(b.allowed)?[...new Set(b.allowed)]:[];
-   if(!name||!Number.isInteger(target)||target<1||target>5000||!Number.isInteger(retentionDays)||retentionDays<1||retentionDays>365||!allowed.length||allowed.some(x=>x!=='*'&&!getCountries().includes(x)))return fail('BAD_CAMPAIGN');
-   try{const r=await cs.insertOne({name,prefix,target,retentionDays,allowed,numbering:false,status:'active',contacts:[],count:0,downloads:0,createdAt:now});await audit(d,'create_campaign',{campaignId:String(r.insertedId)});return json({ok:true,id:String(r.insertedId)},201)}catch(e){if(e.code===11000)return fail('ACTIVE_EXISTS',409);throw e}
+   const config=campaignConfig(b);if(!config)return fail('BAD_CAMPAIGN');
+   try{const r=await cs.insertOne({...config,status:'active',contacts:[],count:0,downloads:0,createdAt:now});await audit(d,'create_campaign',{campaignId:String(r.insertedId)});return json({ok:true,id:String(r.insertedId)},201)}catch(e){if(e.code===11000)return fail('ACTIVE_EXISTS',409);throw e}
+  }
+  if(route==='admin/edit'&&method==='POST'){
+   const cid=id(b.campaignId),config=campaignConfig(b);
+   if(!cid)return fail('CAMPAIGN_NOT_FOUND',404);
+   if(!config)return fail('BAD_CAMPAIGN');
+   const current=await cs.findOne({_id:cid});
+   if(!current)return fail('CAMPAIGN_NOT_FOUND',404);
+   if(current.status==='active'&&config.target<current.contacts.length)return fail('TARGET_BELOW_COUNT',409);
+   const plan=current.status==='active'?activeEditPlan(cid,config,now):completedEditPlan(current,config,now);
+   if(plan.error)return fail(plan.error,409);
+   const updated=await cs.findOneAndUpdate(plan.filter,plan.update,{returnDocument:'after'});
+   if(!updated)return fail('CAMPAIGN_CHANGED',409);
+   await audit(d,'edit_campaign',{campaignId:String(cid),status:updated.status,target:updated.target});
+   if(current.status==='active'&&updated.status==='completed')after(async()=>{try{await drainNotifications(d)}catch{console.error('Notification queue deferred')}});
+   return json({ok:true,completed:current.status==='active'&&updated.status==='completed'});
+  }
+  if(route==='admin/delete'&&method==='POST'){
+   const cid=id(b.campaignId);if(!cid)return fail('CAMPAIGN_NOT_FOUND',404);
+   if(b.confirm!==true)return fail('DELETE_CONFIRMATION_REQUIRED');
+   const removed=await cs.findOneAndDelete({_id:cid});
+   if(!removed)return fail('CAMPAIGN_NOT_FOUND',404);
+   await d.collection('challenges').deleteMany({kind:'member',campaignId:cid});
+   await audit(d,'delete_campaign',{campaignId:String(cid),status:removed.status,count:removed.count??removed.contacts.length});
+   return json({ok:true});
   }
   if(route==='admin/contacts'&&method==='GET'){const cid=id(req.nextUrl.searchParams.get('campaign'));const c=cid&&await cs.findOne({_id:cid});return c?json({contacts:c.contacts.map(({name,phone,verifiedAt,notification})=>({name,phone,verifiedAt,notification}))}):fail('CAMPAIGN_NOT_FOUND',404)}
   if(route==='admin/remove'&&method==='POST'){const cid=id(b.campaignId);if(!cid)return fail('CAMPAIGN_NOT_FOUND',404);const result=await cs.updateOne({_id:cid,'contacts.phone':String(b.phone)},[{$set:{contacts:{$filter:{input:'$contacts',as:'p',cond:{$ne:['$$p.phone',String(b.phone)]}}}}},{$set:{count:{$cond:[{$eq:['$status','active']},{$size:'$contacts'},'$count']}}}]);await audit(d,'remove_contact',{campaignId:String(cid)});return json({ok:!!result.modifiedCount})}
