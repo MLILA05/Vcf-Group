@@ -2,7 +2,7 @@ import { NextResponse, after } from 'next/server';
 import { ObjectId } from 'mongodb';
 import { db,rate } from '../../../lib/db.mjs';
 import { token, code, digest, equal, phone, safeText, checkPassword, makeVcf, publicCampaign } from '../../../lib/core.mjs';
-import { sendMessage,drainNotifications } from '../../../lib/messages.mjs';
+import { sendMessage,drainNotifications,formatOtpMessage } from '../../../lib/messages.mjs';
 import { getCountries } from 'libphonenumber-js';
 export const runtime='nodejs';
 export const maxDuration=60;
@@ -18,7 +18,7 @@ async function issue(d,req,data){
  const key=data.kind+':'+digest(data.phone);if(!await rate(d,'otp-ip:'+digest(ip(req)),10,600000)||!await rate(d,'otp-phone:'+key,5,3600000)||!await rate(d,'otp-cooldown:'+key,1,60000))return fail('RATE_LIMIT',429);
  const challenge=token(),otp=code(),expiresAt=new Date(Date.now()+300000);
  await d.collection('challenges').insertOne({_id:digest(challenge),...data,otp:digest(challenge+otp),attempts:0,expiresAt,used:false});
- try{await sendMessage(data.phone,data.lang==='sw'?`University Connection: Code yako ya verification ni ${otp}. Inaisha baada ya dakika 5. Usimpe mtu mwingine code hii.`:`University Connection: Your verification code is ${otp}. It expires in 5 minutes. Do not share it.`,'otp-'+digest(challenge).slice(0,48))}catch{await d.collection('challenges').deleteOne({_id:digest(challenge)});return fail('OTP_UNAVAILABLE',503)}
+ try{await sendMessage(data.phone,formatOtpMessage(otp,data.lang,data.kind),'otp-'+digest(challenge).slice(0,48))}catch{await d.collection('challenges').deleteOne({_id:digest(challenge)});return fail('OTP_UNAVAILABLE',503)}
  return json({challenge,expiresIn:300});
 }
 async function verify(d,b,kind){
@@ -56,7 +56,14 @@ async function handle(req,{params},method){
   return login(d,'member',{phone:v.phone},json({ok:true}));
  }
  if(route==='download'&&method==='GET'){
- const member=await session(d,req,'member');if(!member)return fail('AUTH_REQUIRED',401);const cid=id(req.nextUrl.searchParams.get('campaign'));if(!cid)return fail('CAMPAIGN_NOT_FOUND',404);const c=await cs.findOne({_id:cid,status:'completed',expiresAt:{$gt:now},'contacts.phone':member.phone});if(!c)return fail('DOWNLOAD_LOCKED',403);await cs.updateOne({_id:cid},{$inc:{downloads:1}});return new Response(makeVcf(c),{headers:{'Content-Type':'text/vcard; charset=utf-8','Content-Disposition':'attachment; filename="university-connection-'+String(cid)+'.vcf"','Cache-Control':'private, no-store'}})
+ const member=await session(d,req,'member');if(!member)return fail('AUTH_REQUIRED',401);const cid=id(req.nextUrl.searchParams.get('campaign'));if(!cid)return fail('CAMPAIGN_NOT_FOUND',404);const c=await cs.findOne({_id:cid,status:'completed',expiresAt:{$gt:now},'contacts.phone':member.phone});if(!c)return fail('DOWNLOAD_LOCKED',403);
+ // Membership is an authorization condition only. Export the complete
+ // campaign roster, never a projection or a filter on the download requester.
+ const fullRoster=c.contacts;
+ const file=makeVcf({...c,contacts:fullRoster});
+ const filename='university-connection-'+String(cid)+'-'+fullRoster.length+'-contacts.vcf';
+ await cs.updateOne({_id:cid},{$inc:{downloads:1}});
+ return new Response(file,{headers:{'Content-Type':'text/vcard; charset=utf-8','Content-Disposition':'attachment; filename="'+filename+'"','Content-Length':String(Buffer.byteLength(file,'utf8')),'X-VCF-Contact-Count':String(fullRoster.length),'Cache-Control':'private, no-store'}})
  }
  if(route==='withdraw'&&method==='POST'){
  const member=await session(d,req,'member');if(!member)return fail('AUTH_REQUIRED',401);const cid=id(b.campaignId);if(!cid)return fail('CAMPAIGN_NOT_FOUND',404);await cs.updateOne({_id:cid,'contacts.phone':member.phone},[{$set:{contacts:{$filter:{input:'$contacts',as:'p',cond:{$ne:['$$p.phone',member.phone]}}}}},{$set:{count:{$cond:[{$eq:['$status','active']},{$size:'$contacts'},'$count']}}}]);return json({ok:true})
