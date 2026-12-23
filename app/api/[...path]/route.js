@@ -3,8 +3,9 @@ import { ObjectId } from 'mongodb';
 import { db,rate } from '../../../lib/db.mjs';
 import { token, code, digest, equal, phone, safeText, checkPassword, makeVcf, contactSuffix, publicCampaign } from '../../../lib/core.mjs';
 import { sendMessage,drainNotifications,formatOtpMessage } from '../../../lib/messages.mjs';
-import { campaignConfig,activeEditPlan,completedEditPlan } from '../../../lib/campaigns.mjs';
-import { campaignUrl,findPublicCampaign,ensureShortCode,createShortCode } from '../../../lib/campaign-links.mjs';
+import { campaignConfig,activeEditPlan,completedEditPlan,publishCampaign } from '../../../lib/campaigns.mjs';
+import {duplicateIndex,removeLegacyActiveIndex} from '../../../lib/campaign-indexes.mjs';
+import { campaignUrl,findPublicCampaign,ensureShortCode } from '../../../lib/campaign-links.mjs';
 export const runtime='nodejs';
 export const maxDuration=60;
 export const dynamic='force-dynamic';
@@ -95,11 +96,14 @@ async function handle(req,{params},method){
  if(route.startsWith('admin/')){
   const admin=await session(d,req,'admin');if(!admin)return fail('AUTH_REQUIRED',401);
   if(route==='admin/overview'&&method==='GET'){
-   const campaigns=await cs.aggregate([{$sort:{createdAt:-1}},{$limit:100},{$set:{registeredCount:{$size:{$ifNull:['$contacts',[]]}}}},{$project:{contacts:0}}]).toArray();const current=campaigns.find(x=>x.status==='active')||campaigns[0];const c=current&&await cs.findOne({_id:current._id});const summaries=await Promise.all(campaigns.map(async x=>{const code=await ensureShortCode(cs,x);return code?{...publicCampaign(x),registeredCount:x.registeredCount,prefix:contactSuffix(x.prefix),numbering:false,retentionDays:x.retentionDays,link:campaignUrl(x._id,process.env.PUBLIC_SITE_URL||req.nextUrl.origin,code)}:null}));return json({campaigns:summaries.filter(Boolean),contacts:c?.contacts.map(({name,phone,verifiedAt,notification})=>({name,phone,verifiedAt,notification}))||[],contactCampaignId:c?String(c._id):null})
+   const campaigns=await cs.aggregate([{$sort:{createdAt:-1,_id:-1}},{$limit:100},{$set:{registeredCount:{$size:{$ifNull:['$contacts',[]]}}}},{$project:{contacts:0}}]).toArray();const current=campaigns.find(x=>x.status==='active')||campaigns[0];const c=current&&await cs.findOne({_id:current._id});const summaries=await Promise.all(campaigns.map(async x=>{const code=await ensureShortCode(cs,x);return code?{...publicCampaign(x),registeredCount:x.registeredCount,prefix:contactSuffix(x.prefix),numbering:false,retentionDays:x.retentionDays,link:campaignUrl(x._id,process.env.PUBLIC_SITE_URL||req.nextUrl.origin,code)}:null}));return json({campaigns:summaries.filter(Boolean),contacts:c?.contacts.map(({name,phone,verifiedAt,notification})=>({name,phone,verifiedAt,notification}))||[],contactCampaignId:c?String(c._id):null})
   }
   if(route==='admin/create'&&method==='POST'){
    const config=campaignConfig(b);if(!config)return fail('BAD_CAMPAIGN');
-   for(let attempt=0;attempt<8;attempt++){const shortCode=createShortCode();try{const r=await cs.insertOne({...config,shortCode,status:'active',contacts:[],count:0,downloads:0,createdAt:now});await audit(d,'create_campaign',{campaignId:String(r.insertedId)});return json({ok:true,id:String(r.insertedId),link:campaignUrl(r.insertedId,process.env.PUBLIC_SITE_URL||req.nextUrl.origin,shortCode)},201)}catch(e){if(e.code===11000){if(e.keyPattern?.shortCode||String(e.message).includes('shortCode_1'))continue;return fail('ACTIVE_EXISTS',409)}throw e}}return fail('SERVICE_UNAVAILABLE',503)
+   const published=await publishCampaign(cs,config,now);
+   const link=campaignUrl(published.id,process.env.PUBLIC_SITE_URL||req.nextUrl.origin,published.shortCode);
+   await audit(d,'create_campaign',{campaignId:String(published.id)}).catch(()=>console.error('Campaign published; audit write failed'));
+   return json({ok:true,id:String(published.id),link},201);
   }
   if(route==='admin/edit'&&method==='POST'){
    const cid=id(b.campaignId),config=campaignConfig(b);
@@ -110,7 +114,7 @@ async function handle(req,{params},method){
    if(current.status==='active'&&config.target<current.contacts.length)return fail('TARGET_BELOW_COUNT',409);
    const plan=current.status==='active'?activeEditPlan(cid,config,now):completedEditPlan(current,config,now);
    if(plan.error)return fail(plan.error,409);
-   let updated;try{updated=await cs.findOneAndUpdate(plan.filter,plan.update,{returnDocument:'after'})}catch(e){if(e.code===11000)return fail('ACTIVE_EXISTS',409);throw e}
+   let updated;try{updated=await cs.findOneAndUpdate(plan.filter,plan.update,{returnDocument:'after'})}catch(e){if(!duplicateIndex(e,'status'))throw e;await removeLegacyActiveIndex(cs);updated=await cs.findOneAndUpdate(plan.filter,plan.update,{returnDocument:'after'})}
    if(!updated)return fail('CAMPAIGN_CHANGED',409);
    await audit(d,'edit_campaign',{campaignId:String(cid),status:updated.status,target:updated.target});
    if(current.status==='active'&&updated.status==='completed')after(async()=>{try{await drainNotifications(d)}catch{console.error('Notification queue deferred')}});
