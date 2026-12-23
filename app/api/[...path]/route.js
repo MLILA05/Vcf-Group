@@ -6,6 +6,9 @@ import { sendMessage,drainNotifications,formatOtpMessage } from '../../../lib/me
 import { campaignConfig,activeEditPlan,completedEditPlan,publishCampaign } from '../../../lib/campaigns.mjs';
 import {duplicateIndex,removeLegacyActiveIndex} from '../../../lib/campaign-indexes.mjs';
 import { campaignUrl,findPublicCampaign,ensureShortCode } from '../../../lib/campaign-links.mjs';
+import {normalizeGroupPhoto} from '../../../lib/group-photo.mjs';
+import {validGroupPhotoVersion} from '../../../lib/group-photo-url.mjs';
+import {MAX_GROUP_FORM_BYTES} from '../../../lib/group-photo-limits.mjs';
 export const runtime='nodejs';
 export const maxDuration=60;
 export const dynamic='force-dynamic';
@@ -34,8 +37,16 @@ const allowedCountry=(c,co)=>c.allowed.includes('*')||c.allowed.includes(co);
 async function audit(d,action,detail={}){await d.collection('audit').insertOne({action,detail,time:new Date()})}
 async function handle(req,{params},method){
  try{
- const {path}=await params;const route=path.join('/');if(method==='POST'){const origin=req.headers.get('origin');if(origin&&new URL(origin).host!==req.headers.get('host'))return fail('FORBIDDEN',403);if(Number(req.headers.get('content-length'))>16000)return fail('BAD_REQUEST',413)}
- const d=await db(),cs=d.collection('campaigns');const b=method==='POST'?await req.json().catch(()=>({})):{};const now=new Date();
+ const {path}=await params;const route=path.join('/');let b={};
+ if(method==='POST'){
+  const origin=req.headers.get('origin');if(origin&&new URL(origin).host!==req.headers.get('host'))return fail('FORBIDDEN',403);
+  const groupForm=route==='admin/create'||route==='admin/edit',max=groupForm?MAX_GROUP_FORM_BYTES:16000;
+  if(Number(req.headers.get('content-length'))>max)return fail(groupForm?'GROUP_PHOTO_TOO_LARGE':'BAD_REQUEST',413);
+  const raw=await req.text();if(Buffer.byteLength(raw)>max)return fail(groupForm?'GROUP_PHOTO_TOO_LARGE':'BAD_REQUEST',413);
+  try{b=JSON.parse(raw||'{}')}catch{return fail('BAD_REQUEST')}
+  if(!b||Array.isArray(b)||typeof b!=='object')return fail('BAD_REQUEST');
+ }
+ const d=await db(),cs=d.collection('campaigns');const now=new Date();
  if(route==='campaigns'&&method==='GET'){
   const requested=req.nextUrl.searchParams.get('campaign'),shortCode=req.nextUrl.searchParams.get('code');
   const c=await findPublicCampaign(cs,requested,now,value=>new ObjectId(value),shortCode);
@@ -44,6 +55,16 @@ async function handle(req,{params},method){
   const isMember=member?!!await cs.findOne({_id:c._id,'contacts.phone':member.phone},{projection:{_id:1}}):false;
   const code=await ensureShortCode(cs,c);if(!code)return fail('CAMPAIGN_NOT_FOUND',404);
   return json({campaigns:[{...publicCampaign(c),link:campaignUrl(c._id,process.env.PUBLIC_SITE_URL||req.nextUrl.origin,code),isMember}]})
+ }
+ if(route==='group-photo'&&method==='GET'){
+  const cid=id(req.nextUrl.searchParams.get('group')),version=req.nextUrl.searchParams.get('v');
+  if(!cid||!validGroupPhotoVersion(version))return fail('CAMPAIGN_NOT_FOUND',404);
+  const filter={_id:cid,'photo.version':version},projection={_id:0,'photo.data':1};
+  let group=await cs.findOne({...filter,$or:[{status:'active'},{status:'completed',expiresAt:{$gt:now}}]},{projection});
+  if(!group&&await session(d,req,'admin'))group=await cs.findOne(filter,{projection});
+  if(!group?.photo?.data)return fail('CAMPAIGN_NOT_FOUND',404);
+  const image=Buffer.from(group.photo.data,'base64');
+  return new Response(image,{headers:{'Content-Type':'image/webp','Content-Length':String(image.length),'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'}});
  }
  if(route==='otp/request'&&method==='POST'){
   const cid=id(b.campaignId);if(!cid)return fail('CAMPAIGN_NOT_FOUND',404);const c=await cs.findOne({_id:cid});if(!c)return fail('CAMPAIGN_NOT_FOUND',404);let p;try{p=phone(b.phone)}catch{return fail('INVALID_PHONE')}
@@ -96,10 +117,11 @@ async function handle(req,{params},method){
  if(route.startsWith('admin/')){
   const admin=await session(d,req,'admin');if(!admin)return fail('AUTH_REQUIRED',401);
   if(route==='admin/overview'&&method==='GET'){
-   const campaigns=await cs.aggregate([{$sort:{createdAt:-1,_id:-1}},{$limit:100},{$set:{registeredCount:{$size:{$ifNull:['$contacts',[]]}}}},{$project:{contacts:0}}]).toArray();const current=campaigns.find(x=>x.status==='active')||campaigns[0];const c=current&&await cs.findOne({_id:current._id});const summaries=await Promise.all(campaigns.map(async x=>{const code=await ensureShortCode(cs,x);return code?{...publicCampaign(x),registeredCount:x.registeredCount,prefix:contactSuffix(x.prefix),numbering:false,retentionDays:x.retentionDays,link:campaignUrl(x._id,process.env.PUBLIC_SITE_URL||req.nextUrl.origin,code)}:null}));return json({campaigns:summaries.filter(Boolean),contacts:c?.contacts.map(({name,phone,verifiedAt,notification})=>({name,phone,verifiedAt,notification}))||[],contactCampaignId:c?String(c._id):null})
+   const campaigns=await cs.aggregate([{$sort:{createdAt:-1,_id:-1}},{$limit:100},{$set:{registeredCount:{$size:{$ifNull:['$contacts',[]]}}}},{$project:{contacts:0,'photo.data':0}}]).toArray();const current=campaigns.find(x=>x.status==='active')||campaigns[0];const c=current&&await cs.findOne({_id:current._id});const summaries=await Promise.all(campaigns.map(async x=>{const code=await ensureShortCode(cs,x);return code?{...publicCampaign(x),registeredCount:x.registeredCount,prefix:contactSuffix(x.prefix),numbering:false,retentionDays:x.retentionDays,link:campaignUrl(x._id,process.env.PUBLIC_SITE_URL||req.nextUrl.origin,code)}:null}));return json({campaigns:summaries.filter(Boolean),contacts:c?.contacts.map(({name,phone,verifiedAt,notification})=>({name,phone,verifiedAt,notification}))||[],contactCampaignId:c?String(c._id):null})
   }
   if(route==='admin/create'&&method==='POST'){
    const config=campaignConfig(b);if(!config)return fail('BAD_CAMPAIGN');
+   if(Object.hasOwn(b,'profilePhoto')){try{config.photo=await normalizeGroupPhoto(b.profilePhoto)}catch(e){return fail(e.message)}}
    const published=await publishCampaign(cs,config,now);
    const link=campaignUrl(published.id,process.env.PUBLIC_SITE_URL||req.nextUrl.origin,published.shortCode);
    await audit(d,'create_campaign',{campaignId:String(published.id)}).catch(()=>console.error('Campaign published; audit write failed'));
@@ -112,6 +134,7 @@ async function handle(req,{params},method){
    const current=await cs.findOne({_id:cid});
    if(!current)return fail('CAMPAIGN_NOT_FOUND',404);
    if(current.status==='active'&&config.target<current.contacts.length)return fail('TARGET_BELOW_COUNT',409);
+   if(Object.hasOwn(b,'profilePhoto')){try{config.photo=await normalizeGroupPhoto(b.profilePhoto)}catch(e){return fail(e.message)}}
    const plan=current.status==='active'?activeEditPlan(cid,config,now):completedEditPlan(current,config,now);
    if(plan.error)return fail(plan.error,409);
    let updated;try{updated=await cs.findOneAndUpdate(plan.filter,plan.update,{returnDocument:'after'})}catch(e){if(!duplicateIndex(e,'status'))throw e;await removeLegacyActiveIndex(cs);updated=await cs.findOneAndUpdate(plan.filter,plan.update,{returnDocument:'after'})}

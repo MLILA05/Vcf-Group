@@ -31,3 +31,6 @@ Do not publish participant data or unprotected VCF links. Review the included po
 - `npm test` – core verification and VCF tests
 - `npm run build` – production build
 - `npm run start` – production server
+
+### Group profile photos
+Groups can optionally have an admin-uploaded JPG, PNG or WebP profile picture. Selected files (up to 10 MB) are resized in the browser before upload, then validated and re-encoded to a 512 px WebP on the server. Only a versioned group-specific image URL is returned in public and admin list data. Admins can replace or remove the image without changing the group's existing link, members or target. Older groups display a default icon. The existing campaign collection and API paths are kept for backwards compatibility; visible labels use Group.
