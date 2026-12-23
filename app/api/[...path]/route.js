@@ -2,7 +2,7 @@ import { NextResponse, after } from 'next/server';
 import { ObjectId } from 'mongodb';
 import { db,rate } from '../../../lib/db.mjs';
 import { token, code, digest, equal, phone, safeText, checkPassword, makeVcf, publicCampaign } from '../../../lib/core.mjs';
-import { sendMessage,processNotifications } from '../../../lib/messages.mjs';
+import { sendMessage,drainNotifications } from '../../../lib/messages.mjs';
 import { getCountries } from 'libphonenumber-js';
 export const runtime='nodejs';
 export const maxDuration=60;
@@ -51,7 +51,7 @@ async function handle(req,{params},method){
    const r=await cs.findOneAndUpdate({_id:c._id,status:'active','contacts.phone':{$ne:v.phone},$expr:{$lt:[{$size:'$contacts'},'$target']}},[
     {$set:{contacts:{$concatArrays:['$contacts',[{$literal:contact}]]}}},
     {$set:{count:{$size:'$contacts'},status:{$cond:[{$gte:[{$size:'$contacts'},'$target']},'completed','active']},completedAt:{$cond:[{$gte:[{$size:'$contacts'},'$target']},now,null]},expiresAt:{$cond:[{$gte:[{$size:'$contacts'},'$target']},{$dateAdd:{startDate:now,unit:'day',amount:'$retentionDays'}},null]}}}
-   ],{returnDocument:'after'});if(!r){if(!await cs.findOne({_id:c._id,'contacts.phone':v.phone}))return fail('CAMPAIGN_FULL',409)}else if(r.status==='completed')after(async()=>{try{await processNotifications(d,30)}catch{console.error('Notification queue deferred')}})
+   ],{returnDocument:'after'});if(!r){if(!await cs.findOne({_id:c._id,'contacts.phone':v.phone}))return fail('CAMPAIGN_FULL',409)}else if(r.status==='completed')after(async()=>{try{await drainNotifications(d)}catch{console.error('Notification queue deferred')}})
   }
   return login(d,'member',{phone:v.phone},json({ok:true}));
  }
@@ -69,10 +69,11 @@ async function handle(req,{params},method){
   return issue(d,req,{kind:'admin',phone:phone(process.env.ADMIN_PHONE).number,lang:b.lang==='sw'?'sw':'en'});
  }
  if(route==='admin/verify'&&method==='POST'){if(!await rate(d,'admin-verify:'+digest(ip(req)),20,600000))return fail('RATE_LIMIT',429);if(!await verify(d,b,'admin'))return fail('INVALID_CODE',401);await audit(d,'admin_login');return login(d,'admin',{},json({ok:true}))}
+ if(route==='cron/notifications'&&method==='POST'){if(!process.env.CRON_SECRET||!equal(req.headers.get('authorization'),'Bearer '+process.env.CRON_SECRET))return fail('FORBIDDEN',403);after(async()=>{try{await drainNotifications(d)}catch{console.error('Notification queue deferred')}});return json({ok:true})}
  if(route==='cron/maintenance'&&method==='GET'){
  if(!process.env.CRON_SECRET||!equal(req.headers.get('authorization'),'Bearer '+process.env.CRON_SECRET))return fail('FORBIDDEN',403);
  const cleaned=await cs.updateMany({status:'completed',expiresAt:{$lte:now},'contacts.0':{$exists:true}},{$set:{contacts:[],purgedAt:now}});
- const n=await processNotifications(d,50);return json({processed:n,purged:cleaned.modifiedCount})
+ const n=await drainNotifications(d);return json({processed:n,purged:cleaned.modifiedCount})
  }
  if(route.startsWith('admin/')){
   const admin=await session(d,req,'admin');if(!admin)return fail('AUTH_REQUIRED',401);
@@ -86,7 +87,7 @@ async function handle(req,{params},method){
   }
   if(route==='admin/contacts'&&method==='GET'){const cid=id(req.nextUrl.searchParams.get('campaign'));const c=cid&&await cs.findOne({_id:cid});return c?json({contacts:c.contacts.map(({name,phone,verifiedAt,notification})=>({name,phone,verifiedAt,notification}))}):fail('CAMPAIGN_NOT_FOUND',404)}
   if(route==='admin/remove'&&method==='POST'){const cid=id(b.campaignId);if(!cid)return fail('CAMPAIGN_NOT_FOUND',404);const result=await cs.updateOne({_id:cid,'contacts.phone':String(b.phone)},[{$set:{contacts:{$filter:{input:'$contacts',as:'p',cond:{$ne:['$$p.phone',String(b.phone)]}}}}},{$set:{count:{$cond:[{$eq:['$status','active']},{$size:'$contacts'},'$count']}}}]);await audit(d,'remove_contact',{campaignId:String(cid)});return json({ok:!!result.modifiedCount})}
-  if(route==='admin/notifications'&&method==='POST'){after(async()=>{try{await processNotifications(d,50)}catch{console.error('Notification queue deferred')}});return json({ok:true})}
+  if(route==='admin/notifications'&&method==='POST'){after(async()=>{try{await drainNotifications(d)}catch{console.error('Notification queue deferred')}});return json({ok:true})}
   if(route==='admin/logout'&&method==='POST'){await d.collection('sessions').deleteOne({_id:admin._id});const r=json({ok:true});r.cookies.set('uc_admin','',{...cookies,maxAge:0});return r}
  }
  return fail('NOT_FOUND',404)

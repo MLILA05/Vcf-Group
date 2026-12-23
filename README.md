@@ -8,7 +8,7 @@ A bilingual, mobile-first, target-based VCF community application built on Next.
 2. Copy `.env.example` to `.env.local` and set the variables on the server only.
 3. Generate `APP_SECRET` and `CRON_SECRET` separately using `openssl rand -hex 32`. Never commit secret values.
 4. Set `ADMIN_EMAIL` and `ADMIN_PHONE` (international format). Generate a password hash by entering a unique, strong password through stdin: `node scripts/hash-password.mjs` (end input with Ctrl-D). Set its output as `ADMIN_PASSWORD_HASH`.
-5. Set `DML_SMS_API_KEY` to a live Dml WhatsApp API key with the messages sending scope, and `DML_SMS_INSTANCE_ID` to a connected instance. The integration uses the documented https://dmlhosting.com/api/wa/v1/messages/send endpoint with Bearer authentication and an Idempotency-Key.
+5. Set `DML_SMS_API_KEY` to a live Dml WhatsApp API key with the messages sending scope, and `DML_SMS_INSTANCE_ID` to a connected instance. The integration uses the documented https://www.dmlhosting.com/api/wa/v1/messages/send endpoint with Bearer authentication and an Idempotency-Key.
 6. Run `npm run dev` or deploy the repo to Vercel with the environment variables. Set `PUBLIC_SITE_URL` to the production domain; redeploy after changing variables.
 7. Ensure MongoDB Atlas permits connectivity from the Vercel functions. Use a dedicated least-privilege database user and a restricted network policy where available.
 
@@ -20,7 +20,7 @@ Atomic MongoDB updates prevent duplicate phone numbers and target oversubscripti
 
 ### Notification queue
 
-Completion starts a bounded background batch. Vercel cron invokes /api/cron/maintenance daily, retries pending notifications using stable provider idempotency keys, and purges contact data after campaign expiration. Admin can initiate additional batches. The daily schedule works without a high-frequency scheduler; on large campaigns, delivery may take more than one day unless the admin processes additional batches or configures a higher-frequency cron plan. API responses only indicate provider acceptance, not delivery receipts. Cron requests require CRON_SECRET. No real OTP is sent until provider credentials are configured.
+Completion starts bounded background batches, automatically chaining through an authenticated Vercel endpoint. Vercel cron invokes /api/cron/maintenance daily, retries pending notifications using stable provider idempotency keys, and purges contact data after campaign expiration. Admin can initiate additional batches. The daily schedule retries delayed deliveries without a high-frequency scheduler. A failed continuation or provider rate limit can delay messages until the next maintenance run or admin retry. API responses only indicate provider acceptance, not delivery receipts. Cron requests require CRON_SECRET. No real OTP is sent until provider credentials are configured.
 
 ### Privacy
 
