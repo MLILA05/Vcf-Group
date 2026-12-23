@@ -1,7 +1,7 @@
 import { NextResponse, after } from 'next/server';
 import { ObjectId } from 'mongodb';
 import { db,rate } from '../../../lib/db.mjs';
-import { token, code, digest, equal, phone, safeText, checkPassword, makeVcf, publicCampaign } from '../../../lib/core.mjs';
+import { token, code, digest, equal, phone, safeText, checkPassword, makeVcf, contactSuffix, publicCampaign } from '../../../lib/core.mjs';
 import { sendMessage,drainNotifications,formatOtpMessage } from '../../../lib/messages.mjs';
 import { getCountries } from 'libphonenumber-js';
 export const runtime='nodejs';
@@ -85,12 +85,12 @@ async function handle(req,{params},method){
  if(route.startsWith('admin/')){
   const admin=await session(d,req,'admin');if(!admin)return fail('AUTH_REQUIRED',401);
   if(route==='admin/overview'&&method==='GET'){
-   const campaigns=await cs.find({},{projection:{contacts:0}}).sort({createdAt:-1}).limit(100).toArray();const current=campaigns.find(x=>x.status==='active')||campaigns[0];const c=current&&await cs.findOne({_id:current._id});return json({campaigns:campaigns.map(x=>({...publicCampaign(x),prefix:x.prefix,numbering:x.numbering,retentionDays:x.retentionDays})),contacts:c?.contacts.map(({name,phone,verifiedAt,notification})=>({name,phone,verifiedAt,notification}))||[],contactCampaignId:c?String(c._id):null})
+   const campaigns=await cs.find({},{projection:{contacts:0}}).sort({createdAt:-1}).limit(100).toArray();const current=campaigns.find(x=>x.status==='active')||campaigns[0];const c=current&&await cs.findOne({_id:current._id});return json({campaigns:campaigns.map(x=>({...publicCampaign(x),prefix:contactSuffix(x.prefix),numbering:false,retentionDays:x.retentionDays})),contacts:c?.contacts.map(({name,phone,verifiedAt,notification})=>({name,phone,verifiedAt,notification}))||[],contactCampaignId:c?String(c._id):null})
   }
   if(route==='admin/create'&&method==='POST'){
-   const name=safeText(b.name,100),prefix=safeText(b.prefix,60),target=Number(b.target),retentionDays=Number(b.retentionDays),allowed=Array.isArray(b.allowed)?[...new Set(b.allowed)]:[];
+   const name=safeText(b.name,100),prefix=contactSuffix(b.prefix),target=Number(b.target),retentionDays=Number(b.retentionDays),allowed=Array.isArray(b.allowed)?[...new Set(b.allowed)]:[];
    if(!name||!Number.isInteger(target)||target<1||target>5000||!Number.isInteger(retentionDays)||retentionDays<1||retentionDays>365||!allowed.length||allowed.some(x=>x!=='*'&&!getCountries().includes(x)))return fail('BAD_CAMPAIGN');
-   try{const r=await cs.insertOne({name,prefix,target,retentionDays,allowed,numbering:b.numbering===true,status:'active',contacts:[],count:0,downloads:0,createdAt:now});await audit(d,'create_campaign',{campaignId:String(r.insertedId)});return json({ok:true,id:String(r.insertedId)},201)}catch(e){if(e.code===11000)return fail('ACTIVE_EXISTS',409);throw e}
+   try{const r=await cs.insertOne({name,prefix,target,retentionDays,allowed,numbering:false,status:'active',contacts:[],count:0,downloads:0,createdAt:now});await audit(d,'create_campaign',{campaignId:String(r.insertedId)});return json({ok:true,id:String(r.insertedId)},201)}catch(e){if(e.code===11000)return fail('ACTIVE_EXISTS',409);throw e}
   }
   if(route==='admin/contacts'&&method==='GET'){const cid=id(req.nextUrl.searchParams.get('campaign'));const c=cid&&await cs.findOne({_id:cid});return c?json({contacts:c.contacts.map(({name,phone,verifiedAt,notification})=>({name,phone,verifiedAt,notification}))}):fail('CAMPAIGN_NOT_FOUND',404)}
   if(route==='admin/remove'&&method==='POST'){const cid=id(b.campaignId);if(!cid)return fail('CAMPAIGN_NOT_FOUND',404);const result=await cs.updateOne({_id:cid,'contacts.phone':String(b.phone)},[{$set:{contacts:{$filter:{input:'$contacts',as:'p',cond:{$ne:['$$p.phone',String(b.phone)]}}}}},{$set:{count:{$cond:[{$eq:['$status','active']},{$size:'$contacts'},'$count']}}}]);await audit(d,'remove_contact',{campaignId:String(cid)});return json({ok:!!result.modifiedCount})}

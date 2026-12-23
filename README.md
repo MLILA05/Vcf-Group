@@ -14,9 +14,9 @@ A bilingual, mobile-first, target-based VCF community application built on Next.
 
 ## How it works
 
-The admin signs in with email/password and WhatsApp verification, then creates a single active campaign. The admin chooses target (1–5,000), international country restrictions, contact prefix, numbering and file availability (1–365 days). Users enter their name and phone, explicitly consent to contact sharing, and verify via a six-digit WhatsApp OTP. Optional completion notifications are separate from contact-sharing consent.
+The admin signs in with email/password and WhatsApp verification, then creates a single active campaign. The admin chooses target (1–5,000), international country restrictions, contact suffix and file availability (1–365 days). Users enter their name and phone, explicitly consent to contact sharing, and verify via a six-digit WhatsApp OTP. Optional completion notifications are separate from contact-sharing consent.
 
-Atomic MongoDB updates prevent duplicate phone numbers and target oversubscription. Only verified campaign members may download the VCF after the target is met and before expiration. Users can remove their contact; previously downloaded copies cannot be recalled. OTPs are HMAC-protected and expire after five minutes. Sessions use hashed random tokens and HTTP-only cookies.
+Atomic MongoDB updates prevent duplicate phone numbers and target oversubscription. Only verified campaign members may download the VCF after the target is met and before expiration. All verified contacts are exported using the participant name followed by the campaign suffix (default University Connection), without sequence numbers. Existing UC defaults also export as University Connection. Users can remove their contact; previously downloaded copies cannot be recalled. OTPs are HMAC-protected and expire after five minutes. Sessions use hashed random tokens and HTTP-only cookies.
 
 ### Notification queue
 
